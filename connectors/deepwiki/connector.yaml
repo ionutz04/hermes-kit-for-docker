@@ -1,0 +1,12 @@
+# Example: imported from the Hermes MCP catalog with `./kit add deepwiki --from-catalog`.
+# Remote HTTP, no auth: the simplest possible connector.
+name: deepwiki
+description: Ask questions about any public GitHub repo (Devin's DeepWiki).
+enabled: false
+transport: http
+url: https://mcp.deepwiki.com/mcp
+memory: Ask questions about any public GitHub repo (Devin's DeepWiki).
+source: https://docs.devin.ai/work-with-devin/deepwiki-mcp
+notes: |
+  No account or credentials needed — tools are available as soon as the
+  session restarts.

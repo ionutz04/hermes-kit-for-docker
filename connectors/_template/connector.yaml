@@ -1,0 +1,57 @@
+# Connector template: copy this folder to connectors/<name>/ (or run `./kit add <name>`).
+# Folders whose name starts with "_" are ignored by kit. Full schema: connectors/README.md
+name: example                 # = folder name; [a-z][a-z0-9_]*; tools appear as mcp__example__<tool>
+description: "What this server gives the agent, in one line."
+enabled: false                # ./kit enable example && ./kit sync
+
+# ---- transport: stdio (local process) ----
+transport: stdio
+command: npx                  # or an installed binary (see install:) for faster start-up
+args: ["-y", "@scope/example-mcp-server"]
+env:                          # passed to the process; ${VAR} is resolved by Hermes from ~/.hermes/.env
+  EXAMPLE_API_KEY: "${EXAMPLE_API_KEY}"
+
+# ---- OR transport: http (remote, streamable HTTP / SSE) ----
+# transport: http
+# url: https://example.com/mcp
+# headers:
+#   Authorization: "Bearer ${EXAMPLE_TOKEN}"
+# auth: oauth                 # OAuth 2.1 + PKCE; then `./kit login example`
+# oauth:
+#   flow: device              # headless device-code login, if the server supports it
+
+# ---- optional Hermes knobs (copied verbatim into mcp_servers.<name>) ----
+# timeout: 120
+# connect_timeout: 60
+# tools:
+#   include: [read_thing, list_things]   # allow-list (read-only by default is a good habit)
+#   exclude: [delete_thing]
+# extra: {}                    # any other mcp_servers key, e.g. ssl_verify: false
+
+# ---- secrets: NAMES only. Values go in connectors/.env (git-ignored) ----
+secrets:
+  - name: EXAMPLE_API_KEY
+    description: "API key from https://example.com/settings/keys"
+    # required: false         # optional secrets don't block `kit doctor`
+    # secret: false           # a non-secret setting; `example:` is copied into .env.example
+    # example: https://example.com     # shown as a hint in .env.example
+    # default: 8080          # pre-filled value in .env.example
+
+# ---- install (optional, idempotent; tools land in the ~/.kit volume) ----
+# install:
+#   npm: ["@scope/example-mcp-server"]    # npm -g  -> ~/.kit/npm/bin
+#   uv:  ["example-mcp-server"]           # uv tool -> ~/.kit/bin
+#   apt: ["some-package"]                 # sudo apt-get (lost on rebuild; prefer the Dockerfile)
+#   script: install.sh                    # bash script in this folder; gets connectors/.env vars
+#   check: "command -v example-mcp-server"  # skip install when this succeeds
+
+# ---- companion skill (optional): put a SKILL.md in ./skill/ ----
+# skill: skill                 # folder name (default "skill"); false disables
+# skill_category: connectors   # -> ~/.hermes/skills/<category>/<skill name>
+
+# ---- one-line memory pointer (keeps small models aware the tools exist) ----
+memory: "example: look things up in Example (mcp__example__search, __get)."
+
+# test: false                  # skip `hermes mcp test` during sync
+# notes: |                     # printed after the connector is added/changed by sync
+#   Anything the user must do by hand.

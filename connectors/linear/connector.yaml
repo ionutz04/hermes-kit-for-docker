@@ -1,0 +1,15 @@
+# Example: remote HTTP server with OAuth 2.1 (dynamic client registration, no secrets).
+# After `./kit sync`, run `./kit login linear` and open the printed URL.
+name: linear
+description: "Linear issues, projects and comments."
+enabled: false
+transport: http
+url: https://mcp.linear.app/mcp
+auth: oauth
+# oauth:
+#   flow: device        # use when the browser can't reach the container's callback port
+memory: "linear: find/create/update Linear issues and projects (mcp__linear__*). Ask before creating or changing anything."
+notes: |
+  Run `./kit login linear` once and approve access in the browser.
+  The callback goes to localhost inside the container: open the URL on a machine that can
+  reach it, or paste the final redirect URL back when Hermes asks.

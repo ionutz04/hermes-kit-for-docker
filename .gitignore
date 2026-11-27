@@ -1,0 +1,24 @@
+# ---- Secrets: never commit ----
+.env
+*.env
+!*.env.example
+secrets/
+*.pass
+*.pem
+*.key
+.credentials.json
+auth.json
+mcp-tokens/
+connectors/**/secrets/
+connectors/**/*.token
+
+# ---- Exported container state (memories/config can hold personal data) ----
+# Un-ignore state/ only if this repo is private and you want your config versioned.
+state/
+
+# ---- Runtime data ----
+data/
+*.kit-tmp
+__pycache__/
+*.pyc
+.DS_Store

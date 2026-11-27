@@ -1,0 +1,23 @@
+# Example: npm (npx-style) stdio server, restricted to READ-ONLY tools with tools.include.
+# Serves ~/workspace/data (the repo's data/ folder, git-ignored). Remove the include list to
+# also allow write_file/edit_file/move_file/create_directory.
+name: filesystem
+description: "Read files the user drops into the kit's data/ folder."
+enabled: false
+transport: stdio
+command: mcp-server-filesystem
+args: ["/home/agent/workspace/data"]
+tools:
+  include:
+    - read_text_file
+    - read_multiple_files
+    - list_directory
+    - directory_tree
+    - search_files
+    - get_file_info
+    - list_allowed_directories
+install:
+  npm: ["@modelcontextprotocol/server-filesystem"]
+  script: install.sh               # creates the data/ folder
+  check: "command -v mcp-server-filesystem && test -d /home/agent/workspace/data"
+memory: "filesystem: files the user shared are in ~/workspace/data; read them with mcp__filesystem__read_text_file / list_directory."

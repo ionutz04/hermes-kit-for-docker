@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Example skill script. Keep scripts small, deterministic, and print compact text.
+# Configuration comes from environment variables (put values in connectors/.env; `kit sync`
+# copies them into ~/.hermes/.env), never hard-coded in the repo.
+set -euo pipefail
+: "${MY_TOOL_URL:=https://example.com}"
+case "${1:-status}" in
+  status) echo "my-tool: would query $MY_TOOL_URL" ;;
+  list)   echo "my-tool: items for the next ${2:-7} days" ;;
+  *)      echo "usage: my-tool status|list [days]" >&2; exit 2 ;;
+esac

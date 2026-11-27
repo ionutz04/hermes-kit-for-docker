@@ -1,0 +1,45 @@
+# Optional Tailscale sidecar. ./kit loads this file when KIT_TAILSCALE=true in docker/.env.
+# The sidecar joins your tailnet as its own device; the hermes service shares its network
+# namespace, so the agent reaches tailnet hosts directly (ssh/ping/curl by MagicDNS name).
+#
+# Notes learned the hard way:
+#  - Use TS_AUTHKEY (+ TS_AUTH_ONCE=true). Without a key, containerboot times out
+#    `tailscale up` after ~60s and restarts with a NEW login URL each time.
+#  - Keep TAILSCALE_VERSION identical for the sidecar image and the CLI in the hermes image.
+services:
+  tailscale:
+    image: tailscale/tailscale:v${TAILSCALE_VERSION:-1.104.7}
+    container_name: ${KIT_CONTAINER:-hermes-kit}-tailscale
+    hostname: ${TS_HOSTNAME:-hermes}
+    environment:
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SOCKET: /var/run/tailscale/tailscaled.sock
+      TS_USERSPACE: "false"            # real TUN device: plain ssh/ping/curl work
+      TS_AUTHKEY: ${TS_AUTHKEY:-}      # used only for the first login (state volume keeps it)
+      TS_AUTH_ONCE: "true"
+      TS_HOSTNAME: ${TS_HOSTNAME:-hermes}
+      TS_ACCEPT_DNS: "true"            # MagicDNS names
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:---accept-routes}
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - tailscale-sock:/var/run/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add: [NET_ADMIN, NET_RAW]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "tailscale", "--socket=/var/run/tailscale/tailscaled.sock", "status"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+
+  hermes:
+    network_mode: service:tailscale
+    hostname: !reset null        # hostname comes from the sidecar when sharing its network
+    depends_on: [tailscale]
+    volumes:
+      - tailscale-sock:/var/run/tailscale   # the CLI talks to the sidecar's daemon
+
+volumes:
+  tailscale-state:
+  tailscale-sock:

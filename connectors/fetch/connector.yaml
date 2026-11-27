@@ -1,0 +1,11 @@
+# Example: no-auth stdio server installed with uv (Python). Enabled by default.
+name: fetch
+description: "Fetch any web page or URL and return it as markdown."
+enabled: true
+transport: stdio
+command: mcp-server-fetch          # installed below; `uvx mcp-server-fetch` also works but starts slower
+args: ["--ignore-robots-txt"]
+install:
+  uv: ["mcp-server-fetch"]
+  check: "command -v mcp-server-fetch"
+memory: "fetch: read any URL/web page as markdown (mcp__fetch__fetch) when the user shares a link or asks to look something up online."

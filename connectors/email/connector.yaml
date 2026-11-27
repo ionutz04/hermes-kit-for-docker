@@ -1,0 +1,43 @@
+# Example: Himalaya (IMAP/SMTP email) as a stdio MCP server + companion skill + setup script.
+# READ-ONLY by default. Opt in to more power by editing args:
+#   --allow-write   flags, move, delete, save drafts
+#   --allow-send    send mail (an email can contain instructions; enable with care)
+# Himalaya v3 is installed in the image; note its config format differs from the v1.x docs
+# in Hermes' bundled "himalaya" skill. This connector's setup.sh writes a v3 config for you.
+name: email
+description: "Read and search the user's mailbox (IMAP) via Himalaya."
+enabled: false
+transport: stdio
+command: /home/agent/.local/bin/himalaya
+args: ["mcp", "--account", "main"]
+# Variable names are prefixed HIMALAYA_ on purpose: Hermes' own email gateway reads EMAIL_* from
+# ~/.hermes/.env, and kit copies these values there.
+secrets:
+  - name: HIMALAYA_EMAIL
+    description: "Mailbox address, e.g. you@example.com"
+    secret: false
+  - name: HIMALAYA_APP_PASSWORD
+    description: "App password (NOT your normal password; Gmail: myaccount.google.com/apppasswords)"
+  - name: HIMALAYA_IMAP_HOST
+    description: "IMAP server, e.g. imap.example.com (Gmail: imap.gmail.com)"
+    secret: false
+  - name: HIMALAYA_SMTP_HOST
+    description: "SMTP server, e.g. smtp.example.com (Gmail: smtp.gmail.com)"
+    secret: false
+  - name: HIMALAYA_USERNAME
+    description: "Login user name if different from HIMALAYA_EMAIL"
+    secret: false
+    required: false
+  - name: HIMALAYA_DISPLAY_NAME
+    description: "Display name for drafts/sent mail"
+    secret: false
+    required: false
+install:
+  script: setup.sh
+  check: "test -s ~/.config/himalaya/config.toml && test -s ~/.config/himalaya/main.pass"
+skill: skill
+skill_category: email
+memory: "email: the user's mailbox is connected; search/read mail with mcp__email__envelope_list / __message_read (read-only; never claim to have sent mail)."
+notes: |
+  Gmail: enable IMAP and create an app password. Then `./kit doctor` should show email OK.
+  To change the password later: edit connectors/.env, then `./kit install email --force && ./kit sync`.

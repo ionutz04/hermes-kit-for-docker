@@ -1,0 +1,54 @@
+# hermes-kit: Hermes Agent in Docker. Driven by ../kit; all knobs live in docker/.env.
+# Without Tailscale this file is used alone. With KIT_TAILSCALE=true, ./kit also loads
+# docker-compose.tailscale.yml, which adds the sidecar and moves this service onto its network.
+name: ${COMPOSE_PROJECT_NAME:-hermes-kit}
+
+services:
+  hermes:
+    build:
+      context: .
+      args:
+        KIT_UID: ${KIT_UID:-1000}
+        KIT_GID: ${KIT_GID:-1000}
+        INSTALL_TAILSCALE: ${KIT_TAILSCALE:-false}
+        TAILSCALE_VERSION: ${TAILSCALE_VERSION:-1.104.7}
+        INSTALL_HIMALAYA: ${INSTALL_HIMALAYA:-true}
+        INSTALL_CLAUDE_CODE: ${INSTALL_CLAUDE_CODE:-true}
+    image: ${KIT_IMAGE:-hermes-kit}:latest
+    container_name: ${KIT_CONTAINER:-hermes-kit}
+    hostname: ${KIT_HOSTNAME:-hermes}
+    stdin_open: true
+    tty: true
+    working_dir: /home/agent/workspace
+    environment:
+      TZ: ${TZ:-UTC}
+      KIT_MODE: ${KIT_MODE:-gateway}
+    # Main process: the Hermes messaging gateway (see entrypoint.sh).
+    # --external-supervisor: in-chat restarts/updates exit and Docker restarts the container.
+    command: ["gateway"]
+    init: true            # reap child processes (WhatsApp bridge, MCP servers, tools)
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "[ \"$$KIT_MODE\" = idle ] || hermes gateway status | grep -q 'Gateway is running'"]
+      interval: 60s
+      timeout: 20s
+      start_period: 60s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    volumes:
+      - claude-config:/home/agent/.claude        # Claude Code login + settings
+      - hermes-home:/home/agent/.hermes          # Hermes config, keys, memory, skills, sessions
+      - kit-tools:/home/agent/.kit               # npm/uv tools installed by connectors
+      - mail-config:/home/agent/.config/himalaya # Himalaya config + app passwords
+      - ssh-config:/home/agent/.ssh              # SSH keys / known_hosts
+      - ..:/home/agent/workspace                 # this repo (connectors/, skills/, tools/)
+    restart: unless-stopped
+
+volumes:
+  claude-config:
+  hermes-home:
+  kit-tools:
+  mail-config:
+  ssh-config:

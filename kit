@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# kit: one CLI for a Dockerized Hermes Agent with declarative MCP connectors.
+# Host-side wrapper around docker compose + tools/kitctl.py (which runs inside the container).
+# Run `./kit help` for the command list.
+set -euo pipefail
+
+KIT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+DOCKER_DIR="$KIT_DIR/docker"
+ENV_FILE="$DOCKER_DIR/.env"
+SVC=hermes
+WS=/home/agent/workspace
+
+c_b=$'\033[1m'; c_g=$'\033[32m'; c_y=$'\033[33m'; c_r=$'\033[31m'; c_0=$'\033[0m'
+[ -t 1 ] || { c_b=; c_g=; c_y=; c_r=; c_0=; }
+say()  { printf '%s==>%s %s\n' "$c_b" "$c_0" "$*"; }
+warn() { printf '%sWARN%s %s\n' "$c_y" "$c_0" "$*" >&2; }
+die()  { printf '%serror:%s %s\n' "$c_r" "$c_0" "$*" >&2; exit 1; }
+
+envval() { # envval KEY DEFAULT -> value from docker/.env
+  local v=""
+  [ -f "$ENV_FILE" ] && v="$(grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' || true)"
+  printf '%s' "${v:-$2}"
+}
+
+compose() {
+  command -v docker >/dev/null || die "docker not found"
+  local files=(-f "$DOCKER_DIR/docker-compose.yml")
+  [ "$(envval KIT_TAILSCALE false)" = "true" ] && files+=(-f "$DOCKER_DIR/docker-compose.tailscale.yml")
+  local envf=()
+  [ -f "$ENV_FILE" ] && envf=(--env-file "$ENV_FILE")
+  docker compose "${envf[@]}" --project-directory "$DOCKER_DIR" "${files[@]}" "$@"
+}
+
+container() { envval KIT_CONTAINER hermes-kit; }
+running() { [ "$(docker inspect -f '{{.State.Running}}' "$(container)" 2>/dev/null || true)" = "true" ]; }
+
+# exec inside the running container (TTY when we have one), or a throwaway one if it is down
+inside() {
+  local tty=(-T)
+  [ -t 0 ] && [ -t 1 ] && tty=()
+  if running; then
+    compose exec "${tty[@]}" "$SVC" "$@"
+  else
+    warn "container not running; using a one-off container (./kit up to start it)"
+    compose run --rm --no-deps "${tty[@]}" "$SVC" "$@"
+  fi
+}
+kitctl() { inside python3 "$WS/tools/kitctl.py" "$@"; }
+
+restart_gateway() {
+  if [ "$(envval KIT_MODE gateway)" = "idle" ]; then
+    say "KIT_MODE=idle: gateway not running, skipping restart"
+  elif running; then
+    say "restarting the gateway (container) so sessions load the new MCP servers"
+    compose restart "$SVC" >/dev/null
+    wait_ready
+  else
+    warn "container not running; start it with ./kit up"
+    return 0
+  fi
+  say "asking live chats to rebuild their system prompt (memory/skills) on their next turn"
+  inside hermes sessions refresh-prompts 2>&1 | tail -n 3 || warn "refresh-prompts failed (fine if there are no sessions yet)"
+}
+
+wait_ready() {
+  local i
+  for i in $(seq 1 30); do
+    running && compose exec -T "$SVC" true 2>/dev/null && return 0
+    sleep 2
+  done
+  warn "container did not come back within 60s (./kit logs)"
+}
+
+cmd_init() {
+  say "initialising $(basename "$KIT_DIR")"
+  if [ ! -f "$ENV_FILE" ]; then
+    cp "$DOCKER_DIR/.env.example" "$ENV_FILE"
+    sed -i -e "s/^KIT_UID=.*/KIT_UID=$(id -u)/" -e "s/^KIT_GID=.*/KIT_GID=$(id -g)/" "$ENV_FILE"
+    local tz=""
+    tz="$(timedatectl show -p Timezone --value 2>/dev/null || readlink /etc/localtime 2>/dev/null | sed 's#.*/zoneinfo/##' || true)"
+    [ -n "$tz" ] && sed -i "s#^TZ=.*#TZ=$tz#" "$ENV_FILE"
+    chmod 600 "$ENV_FILE"
+    echo "  created docker/.env (uid/gid/timezone filled in; edit names, Tailscale there)"
+  else
+    echo "  docker/.env exists, kept"
+  fi
+  if [ ! -f "$KIT_DIR/connectors/.env" ]; then
+    if [ -f "$KIT_DIR/connectors/.env.example" ]; then cp "$KIT_DIR/connectors/.env.example" "$KIT_DIR/connectors/.env"
+    else : > "$KIT_DIR/connectors/.env"; fi
+    chmod 600 "$KIT_DIR/connectors/.env"
+    echo "  created connectors/.env (fill in secrets of the connectors you enable)"
+  else
+    echo "  connectors/.env exists, kept"
+  fi
+  mkdir -p "$KIT_DIR/secrets" && chmod 700 "$KIT_DIR/secrets"
+  cat <<EOF
+
+Next:
+  1. edit docker/.env (optional) and connectors/.env (secrets)
+  2. ./kit up                 build + start (first build takes a few minutes)
+  3. ./kit hermes setup       pick a model provider / log in   (or: ./kit shell)
+  4. ./kit hermes whatsapp    (or another platform: ./kit hermes gateway setup)
+  5. ./kit sync               push connectors, skills and memory pointers into Hermes
+EOF
+}
+
+usage() {
+  cat <<EOF
+${c_b}kit${c_0} - Dockerized Hermes Agent with declarative MCP connectors
+
+Setup / lifecycle
+  init                     create docker/.env and connectors/.env from the templates
+  build                    build the image
+  up                       build if needed and start (adds the Tailscale sidecar if KIT_TAILSCALE=true)
+  down                     stop and remove containers (volumes are kept)
+  restart                  restart the gateway container
+  logs [-f] [service]      container logs
+  shell                    bash inside the container
+  status                   containers, health, gateway status
+  hermes <args...>         run any hermes command inside (e.g. ./kit hermes setup)
+  claude <args...>         run Claude Code inside
+
+Connectors (MCP)
+  list                     connectors, enabled state, secrets, config state
+  add <name> [flags]       scaffold connectors/<name>/ (interactive without flags). Flags:
+                             --stdio "npx -y @scope/server --flag"  |  --url https://host/mcp
+                             --from-catalog [catalog-name]   (see ./kit catalog)
+                             --env KEY[=VAL] --secret VAR --header 'Name: Bearer \${VAR}'
+                             --oauth [--device-flow] --npm PKG --uv PKG --apt PKG
+                             --description TEXT --memory TEXT --skill --enable -y
+  enable|disable <names>   toggle connectors (then ./kit sync)
+  catalog                  Hermes' Nous-approved MCP catalog
+  sync [names] [opts]      secrets -> installs -> config.yaml mcp_servers (merge + backup) ->
+                           skills -> MEMORY.md pointers -> hermes mcp test -> gateway restart ->
+                           refresh-prompts.  Opts: --dry-run --no-install --reinstall --no-test
+                           --no-restart --force (adopt same-named servers kit didn't create)
+  render [--diff]          print the mcp_servers block kit would write
+  install [names]          (re)run connector install steps
+  test [names]             hermes mcp test each enabled connector
+  login <name>             OAuth login for a remote connector (hermes mcp login)
+  env                      regenerate connectors/.env.example, add missing keys to connectors/.env
+  doctor [--no-test]       check secrets, installs, config drift, skills, memory, MCP connections
+
+Backup
+  export                   container state -> state/ (config, memories, skills, cron) + secrets/
+  restore                  state/ + secrets/ -> container (then restarts it)
+EOF
+}
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  help|-h|--help) usage ;;
+  init)    cmd_init ;;
+  build)   compose build "$@" ;;
+  up)
+    [ -f "$ENV_FILE" ] || die "run ./kit init first"
+    compose up -d --build "$@"
+    say "started; ./kit status, ./kit logs -f" ;;
+  down)    compose down "$@" ;;
+  restart) compose restart "$SVC"; wait_ready ;;
+  logs)    compose logs "$@" ;;
+  shell)   running || die "not running (./kit up)"; compose exec "$SVC" bash -l ;;
+  status)
+    compose ps
+    running && { compose exec -T "$SVC" hermes gateway status 2>&1 | tail -n 5 || true; } ;;
+  hermes)  inside hermes "$@" ;;
+  claude)  inside claude "$@" ;;
+  login)   [ $# -ge 1 ] || die "usage: ./kit login <connector>"; inside hermes mcp login "$1" && restart_gateway ;;
+  list|render|install|test|env|catalog|enable|disable|add)
+    kitctl "$cmd" "$@" ;;
+  sync)
+    restart=1; args=()
+    for a in "$@"; do
+      case "$a" in --no-restart) restart=0 ;; --dry-run) restart=0; args+=("$a") ;; *) args+=("$a") ;; esac
+    done
+    rc=0; kitctl sync "${args[@]}" || rc=$?
+    [ $rc -ne 0 ] && [ $rc -ne 3 ] && exit $rc
+    [ $restart -eq 1 ] && restart_gateway
+    [ $rc -eq 3 ] && warn "some MCP tests failed (see above); ./kit doctor for details"
+    exit $rc ;;
+  doctor)
+    say "host"
+    command -v docker >/dev/null && echo "  OK   docker $(docker --version | awk '{print $3}' | tr -d ,)" || echo "  FAIL docker missing"
+    [ -f "$ENV_FILE" ] && echo "  OK   docker/.env present" || echo "  FAIL docker/.env missing (./kit init)"
+    if git -C "$KIT_DIR" rev-parse >/dev/null 2>&1; then
+      tracked="$(git -C "$KIT_DIR" ls-files -- '*.env' 'secrets/*' 'state/*' | grep -v '\.env\.example$' || true)"
+      [ -z "$tracked" ] && echo "  OK   no secret/state files tracked by git" || echo "  FAIL tracked by git: $tracked"
+    fi
+    if running; then echo "  OK   container $(container) running ($(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}no healthcheck{{end}}' "$(container)"))"
+    else echo "  FAIL container $(container) not running (./kit up)"; exit 1; fi
+    kitctl doctor "$@" ;;
+  export)
+    running || die "not running (./kit up)"
+    inside bash "$WS/tools/export.sh" ;;
+  restore)
+    running || die "not running (./kit up)"
+    inside bash "$WS/tools/restore.sh" && { compose restart "$SVC"; wait_ready; } ;;
+  *) usage; die "unknown command: $cmd" ;;
+esac

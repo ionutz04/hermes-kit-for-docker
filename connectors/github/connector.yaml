@@ -1,0 +1,14 @@
+# Example: remote HTTP server with a bearer token from connectors/.env.
+# GitHub's hosted MCP server; X-MCP-Readonly keeps it read-only (remove to allow writes).
+name: github
+description: "GitHub repositories, issues, pull requests and code search (read-only)."
+enabled: false
+transport: http
+url: https://api.githubcopilot.com/mcp/
+headers:
+  Authorization: "Bearer ${GITHUB_PAT}"
+  X-MCP-Readonly: "true"
+secrets:
+  - name: GITHUB_PAT
+    description: "Fine-grained personal access token (github.com/settings/tokens), read-only scopes"
+memory: "github: repos, issues, PRs, code search via mcp__github__* (read-only)."
